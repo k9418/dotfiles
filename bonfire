@@ -5,15 +5,19 @@ set -eu
 echo '> installing essential packages'
 case $(uname -s) in
     Linux)
-        if command -v dnf >/dev/null 2>&1; then
-            sudo dnf upgrade -y && sudo dnf install -y git bash curl neovim tree ncdu wl-clipboard
-            sudo dnf install -y ctags ripgrep jq bash-completion cascadia-mono-fonts
-        elif command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get upgrade -y
-            sudo apt-get install -y git bash curl neovim tree ncdu wl-clipboard
-            sudo apt-get install -y universal-ctags ripgrep jq fonts-cascadia-code
-        else
-            echo '! unsupported linux: need dnf or apt' >&2; exit 1
+        command -v apt-get >/dev/null 2>&1 || { echo '! unsupported linux: only ubuntu/debian' >&2; exit 1; }
+        sudo apt-get update && sudo apt-get upgrade -y
+        sudo apt-get install -y git bash curl neovim tree ncdu htop wl-clipboard
+        sudo apt-get install -y universal-ctags ripgrep jq fonts-cascadia-code ibus-unikey
+        sudo apt-get install -y build-essential gdb clangd pipx
+
+        if command -v gsettings >/dev/null 2>&1 && gsettings list-schemas | grep -qx org.gnome.mutter; then
+            echo '> configuring gnome'
+            gsettings list-schemas | grep -qx org.gnome.shell.extensions.dash-to-dock &&
+                gsettings set org.gnome.shell.extensions.dash-to-dock hot-keys false
+            gsettings set org.gnome.desktop.peripherals.touchpad tap-and-drag false
+            gsettings set org.gnome.mutter dynamic-workspaces false
+            gsettings set org.gnome.desktop.wm.preferences num-workspaces 5
         fi
         ;;
     Darwin)
@@ -27,7 +31,7 @@ case $(uname -s) in
             eval "$(/opt/homebrew/bin/brew shellenv)"
         }
         brew update
-        brew install git bash neovim tree ncdu htop universal-ctags ripgrep jq bash-completion@2 font-cascadia-mono
+        brew install git bash neovim tree ncdu htop universal-ctags ripgrep jq bash-completion@2 font-cascadia-mono pipx
         ;;
     *)  echo '! unsupported os: only linux and mac' >&2; exit 1 ;;
 esac
@@ -35,16 +39,11 @@ esac
 echo '> linking dotfiles'
 mkdir -p ~/.config ~/work ~/lab
 ln -sfn "$(pwd)/nvim" ~/.config/nvim
+ln -sfn "$(pwd)/gdb" ~/.config/gdb
 ln -sfn "$(pwd)/.gitignore" ~/.gitignore
 ln -sfn "$(pwd)/.psqlrc" ~/.psqlrc
 ln -sfn "$(pwd)/.bashrc" ~/.bashrc
 [ -f ~/.bash_profile ] || echo '[ -r ~/.bashrc ] && . ~/.bashrc' >> ~/.bash_profile
-
-echo '> linking inventory scripts'
-mkdir -p ~/.local/bin
-for f in "$(pwd)/inventory"/*; do
-    ln -sfn "$f" "$HOME/.local/bin/$(basename "$f")"
-done
 
 echo '> configuring git'
 git config --global core.excludesFile ~/.gitignore
