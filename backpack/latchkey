@@ -1,0 +1,120 @@
+#!/bin/sh
+# unlock luks at boot with the tpm2, ubuntu 26.04, safe to rerun
+# rerun after kernel, initrd or grub updates
+set -eu
+
+[ $# -eq 0 ] || { echo '! takes no arguments' >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || { echo "! run as root: sudo $0" >&2; exit 1; }
+. /etc/os-release
+[ "$ID" = ubuntu ] || { echo '! only ubuntu is supported' >&2; exit 1; }
+
+[ -e /dev/tpmrm0 ] || { echo '! no tpm2 device found (/dev/tpmrm0)' >&2; exit 1; }
+command -v dracut >/dev/null 2>&1 || { echo '! dracut not installed: only dracut initrds are supported' >&2; exit 1; }
+[ -r /etc/crypttab ] || { echo '! /etc/crypttab not found: no encrypted disk?' >&2; exit 1; }
+
+echo '> installing tpm2-tools'
+apt-get install -y tpm2-tools
+
+echo '> configuring dracut'
+conf=/etc/dracut.conf.d/tpm2.conf
+want='add_dracutmodules+=" tpm2-tss "'
+[ "$(cat "$conf" 2>/dev/null)" = "$want" ] || echo "$want" > "$conf"
+
+echo '> finding the luks volume'
+# name and device of every luks2 entry in crypttab, read before enrolling so
+# systemd-cryptenroll keeps the terminal for its passphrase prompt
+found=$(while read -r name src _ || [ -n "$name" ]; do
+    case $name in ''|\#*) continue ;; esac
+    case $src in /*) dev=$src ;; *) dev=$(findfs "$src" 2>/dev/null) || dev= ;; esac
+    [ -n "$dev" ] && cryptsetup isLuks "$dev" 2>/dev/null || { echo "* skipping $name: not a luks device" >&2; continue; }
+    cryptsetup luksDump "$dev" | grep -q '^Version:[[:space:]]*2' || { echo "* skipping $name: luks1, convert to luks2 first" >&2; continue; }
+    echo "$name $dev"
+done < /etc/crypttab)
+[ -n "$found" ] || { echo '! no luks2 volume in /etc/crypttab' >&2; exit 1; }
+[ "$(echo "$found" | wc -l)" -eq 1 ] || { echo '! only a single luks2 volume is supported' >&2; exit 1; }
+read -r name dev <<EOF
+$found
+EOF
+echo "  $name $dev"
+
+# ids of the luks tokens of a type on the device
+tokens() {
+    cryptsetup luksDump "$dev" | awk -v type="$1" '/^Tokens:/ { s = 1; next } /^[^ \t]/ { s = 0 }
+        s && $2 == type { sub(":", "", $1); print $1 }'
+}
+
+# on exit, whatever the outcome: clean up, and a reminder when a recovery key was made
+tmp=$(mktemp -d)
+made=
+finish() {
+    rm -rf "$tmp"
+    [ -z "$made" ] || echo '* A NEW RECOVERY KEY WAS PRINTED ABOVE: SAVE IT NOW, IT IS NOT SHOWN AGAIN'
+}
+trap finish EXIT
+
+if [ -z "$(tokens systemd-recovery)" ]; then
+    echo "> creating recovery key for $dev"
+    systemd-cryptenroll --recovery-key "$dev"
+    made=1
+fi
+
+echo '> configuring crypttab'
+# drop any earlier tpm2 options from the volume's line and append ours
+umask 077
+awk -v n="$name" '$1 == n {
+        if ($3 == "") $3 = "none"
+        gsub(/(^|,)tpm2-(device|measure-pcr)=[^,]*/, "", $4); sub(/^,/, "", $4)
+        $4 = ($4 == "" ? "" : $4 ",") "tpm2-device=auto,tpm2-measure-pcr=yes"
+    } 1' /etc/crypttab > /etc/crypttab.new
+if cmp -s /etc/crypttab.new /etc/crypttab; then
+    rm /etc/crypttab.new
+else
+    chmod --reference=/etc/crypttab /etc/crypttab.new
+    chown --reference=/etc/crypttab /etc/crypttab.new
+    [ -e /etc/crypttab.bak ] || cp -p /etc/crypttab /etc/crypttab.bak
+    mv /etc/crypttab.new /etc/crypttab
+fi
+
+# rebuild every initrd that predates the config, so an interrupted run still
+# converges on the next one
+for kernel in /boot/vmlinuz-*; do
+    ver=${kernel#/boot/vmlinuz-}
+    img=/boot/initrd.img-$ver
+    [ -d "/lib/modules/$ver" ] || continue
+    [ "$conf" -nt "$img" ] || [ /etc/crypttab -nt "$img" ] || continue
+    echo "> rebuilding initrd for $ver"
+    dracut --force "$img" "$ver"
+done
+
+btime=$(awk '/^btime/{print $2}' /proc/stat)
+for f in /boot/initrd.img-"$(uname -r)" /boot/vmlinuz-"$(uname -r)" /boot/grub/grub.cfg \
+        /boot/efi/EFI/*/*.efi /boot/efi/EFI/*/grub.cfg; do
+    [ -e "$f" ] && [ "$(stat -c %Y "$f")" -gt "$btime" ] || continue
+    echo "* $f changed since boot: reboot (enter the passphrase once), then rerun this"
+    exit 0
+done
+
+# the policy a fresh seal gets: pcrs 4, 7, 8, 9 as booted and 15 zeroed
+tpm2_pcrread sha256:4,7,8,9 -o "$tmp/pcrs" >/dev/null
+head -c 32 /dev/zero >> "$tmp/pcrs"
+tpm2_createpolicy --policy-pcr -l sha256:4,7,8,9,15 -f "$tmp/pcrs" -L "$tmp/policy" >/dev/null
+policy=$(od -An -v -tx1 "$tmp/policy" | tr -d ' \n')
+
+# exactly one tpm2 token, holding that policy
+sealed() {
+    ids=$(tokens systemd-tpm2)
+    [ "$(echo "$ids" | wc -w)" -eq 1 ] || return 1
+    cryptsetup token export --token-id "$ids" "$dev" | tr -d ' \t\n' | grep -qi "\"$policy\""
+}
+
+if sealed; then
+    echo "* $dev already sealed"
+else
+    echo "> sealing key for $dev"
+    # replaces any earlier tpm2 keyslot, keeps the passphrase and recovery key
+    systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-with-pin=no \
+        --tpm2-pcrs=4+7+8+9+15:sha256=0000000000000000000000000000000000000000000000000000000000000000 "$dev"
+fi
+
+echo '* done: next boot unlocks without a passphrase'
+# vim: ft=sh
