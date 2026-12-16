@@ -7,7 +7,7 @@ case $(uname -s) in
     Linux)
         command -v apt-get >/dev/null 2>&1 || { echo '! unsupported linux: only ubuntu/debian' >&2; exit 1; }
         sudo apt-get update && sudo apt-get upgrade -y
-        sudo apt-get install -y git bash curl neovim tree ncdu htop wl-clipboard
+        sudo apt-get install -y git bash curl tmux neovim tree ncdu htop wl-clipboard
         sudo apt-get install -y universal-ctags ripgrep jq fonts-cascadia-code ibus-unikey
         sudo apt-get install -y build-essential gdb clangd pipx
 
@@ -31,19 +31,24 @@ case $(uname -s) in
             eval "$(/opt/homebrew/bin/brew shellenv)"
         }
         brew update
-        brew install git bash neovim tree ncdu htop universal-ctags ripgrep jq bash-completion@2 font-cascadia-mono pipx
+        brew install git bash tmux neovim tree ncdu htop universal-ctags ripgrep jq bash-completion@2 font-cascadia-mono pipx
         ;;
     *)  echo '! unsupported os: only linux and mac' >&2; exit 1 ;;
 esac
 
 echo '> linking dotfiles'
-mkdir -p ~/.config ~/work ~/lab
+mkdir -p ~/.config ~/.local/bin ~/work ~/lab
 ln -sfn "$(pwd)/nvim" ~/.config/nvim
 ln -sfn "$(pwd)/gdb" ~/.config/gdb
+ln -sfn "$(pwd)/.tmux.conf" ~/.tmux.conf
 ln -sfn "$(pwd)/.gitignore" ~/.gitignore
 ln -sfn "$(pwd)/.psqlrc" ~/.psqlrc
 ln -sfn "$(pwd)/.bashrc" ~/.bashrc
 [ -f ~/.bash_profile ] || echo '[ -r ~/.bashrc ] && . ~/.bashrc' >> ~/.bash_profile
+
+echo '> linking essential scripts'
+ln -sfn "$(pwd)/backpack/hp-bar" ~/.local/bin/hp-bar
+ln -sfn "$(pwd)/backpack/wormhole" ~/.local/bin/wormhole
 
 echo '> configuring git'
 git config --global core.excludesFile ~/.gitignore
