@@ -7,9 +7,10 @@ case $(uname -s) in
     Linux)
         command -v apt-get >/dev/null 2>&1 || { echo '! unsupported linux: only ubuntu/debian' >&2; exit 1; }
         sudo apt-get update && sudo apt-get upgrade -y
-        sudo apt-get install -y git bash curl tmux neovim tree ncdu htop wl-clipboard
-        sudo apt-get install -y universal-ctags ripgrep jq fonts-cascadia-code ibus-unikey
-        sudo apt-get install -y build-essential gdb clangd pipx
+        sudo apt-get install -y git bash curl build-essential tmux neovim tree ncdu htop wl-clipboard
+        sudo apt-get install -y gdb pipx universal-ctags ripgrep jq fonts-cascadia-code ibus-unikey
+        sudo apt-get install -y shellcheck socat strace lsof tcpdump mtr-tiny bind9-dnsutils
+        sudo apt-get install -y sysstat iotop-c linux-perf bpftrace bpfcc-tools
 
         if command -v gsettings >/dev/null 2>&1 && gsettings list-schemas | grep -qx org.gnome.mutter; then
             echo '> configuring gnome'
@@ -31,7 +32,9 @@ case $(uname -s) in
             eval "$(/opt/homebrew/bin/brew shellenv)"
         }
         brew update
-        brew install git bash tmux neovim tree ncdu htop universal-ctags ripgrep jq bash-completion@2 font-cascadia-mono pipx
+        brew install git bash tmux neovim tree ncdu htop universal-ctags ripgrep jq
+        brew install bash-completion@2 font-cascadia-mono pipx
+        brew install shellcheck socat mtr
         ;;
     *)  echo '! unsupported os: only linux and mac' >&2; exit 1 ;;
 esac
@@ -39,7 +42,7 @@ esac
 echo '> linking dotfiles'
 mkdir -p ~/.config ~/.local/bin ~/work ~/lab
 ln -sfn "$(pwd)/nvim" ~/.config/nvim
-ln -sfn "$(pwd)/gdb" ~/.config/gdb
+ln -sfn "$(pwd)/.gdbinit" ~/.gdbinit
 ln -sfn "$(pwd)/.tmux.conf" ~/.tmux.conf
 ln -sfn "$(pwd)/.gitignore" ~/.gitignore
 ln -sfn "$(pwd)/.psqlrc" ~/.psqlrc
