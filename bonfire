@@ -8,7 +8,7 @@ case $(uname -s) in
         command -v apt-get >/dev/null 2>&1 || { echo '! unsupported linux: only ubuntu/debian' >&2; exit 1; }
         sudo apt-get update && sudo apt-get upgrade -y
         sudo apt-get install -y git bash curl build-essential tmux neovim tree ncdu htop wl-clipboard
-        sudo apt-get install -y gdb pipx universal-ctags ripgrep jq fonts-cascadia-code ibus-unikey
+        sudo apt-get install -y gdb pipx universal-ctags ripgrep jq fonts-cascadia-code
         sudo apt-get install -y shellcheck socat strace lsof tcpdump mtr-tiny bind9-dnsutils
         sudo apt-get install -y sysstat iotop-c linux-perf bpftrace bpfcc-tools
 

@@ -12,8 +12,8 @@ set -eu
 command -v dracut >/dev/null 2>&1 || { echo '! dracut not installed: only dracut initrds are supported' >&2; exit 1; }
 [ -r /etc/crypttab ] || { echo '! /etc/crypttab not found: no encrypted disk?' >&2; exit 1; }
 
-echo '> installing tpm2-tools'
-apt-get install -y tpm2-tools
+echo '> installing packages'
+apt-get install -y tpm2-tools intel-media-va-driver-non-free ibus-unikey
 
 echo '> configuring dracut'
 conf=/etc/dracut.conf.d/tpm2.conf
