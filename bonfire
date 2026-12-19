@@ -51,7 +51,6 @@ ln -sfn "$(pwd)/.bashrc" ~/.bashrc
 
 echo '> linking essential scripts'
 ln -sfn "$(pwd)/backpack/hp-bar" ~/.local/bin/hp-bar
-ln -sfn "$(pwd)/backpack/wormhole" ~/.local/bin/wormhole
 
 echo '> configuring git'
 git config --global core.excludesFile ~/.gitignore
